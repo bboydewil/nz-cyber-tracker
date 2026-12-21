@@ -3,6 +3,8 @@ name: Sync data from cyberattacks.au
 # Copies the public incident list (data.json) from cyberattacks.au into this
 # repo every hour, so cyberattacks.nz shows the same incidents.
 # It only reads the public file; it never changes the .au repo.
+# Note: this repo uses SHA-256 commit IDs, which actions/checkout cannot fetch,
+# so the job clones the branch with plain git instead.
 
 on:
   schedule:
@@ -20,16 +22,16 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Clone this repo (main branch)
+        env:
+          TOKEN: ${{ github.token }}
+        run: git clone --depth 1 --branch main "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" repo
       - name: Download data.json from cyberattacks.au
         run: |
           curl -fsSL --retry 3 "https://cyberattacks.au/data.json?t=$(date +%s)" -o /tmp/data.json
-          python3 - <<'PY'
-          import json, sys
-          d = json.load(open('/tmp/data.json'))
-          assert isinstance(d.get('incidents'), list) and len(d['incidents']) > 50, 'unexpected data'
-          PY
+          python3 -c "import json; d=json.load(open('/tmp/data.json')); assert isinstance(d.get('incidents'), list) and len(d['incidents']) > 50, 'unexpected data'"
       - name: Commit if changed
+        working-directory: repo
         run: |
           if cmp -s /tmp/data.json data.json; then echo "No change"; exit 0; fi
           cp /tmp/data.json data.json
@@ -37,4 +39,4 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data.json
           git commit -m "Sync data.json from cyberattacks.au"
-          git push
+          git push origin HEAD:main
