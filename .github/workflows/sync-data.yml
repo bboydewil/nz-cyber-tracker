@@ -1,0 +1,40 @@
+name: Sync data from cyberattacks.au
+
+# Copies the public incident list (data.json) from cyberattacks.au into this
+# repo every hour, so cyberattacks.nz shows the same incidents.
+# It only reads the public file; it never changes the .au repo.
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-data
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download data.json from cyberattacks.au
+        run: |
+          curl -fsSL --retry 3 "https://cyberattacks.au/data.json?t=$(date +%s)" -o /tmp/data.json
+          python3 - <<'PY'
+          import json, sys
+          d = json.load(open('/tmp/data.json'))
+          assert isinstance(d.get('incidents'), list) and len(d['incidents']) > 50, 'unexpected data'
+          PY
+      - name: Commit if changed
+        run: |
+          if cmp -s /tmp/data.json data.json; then echo "No change"; exit 0; fi
+          cp /tmp/data.json data.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data.json
+          git commit -m "Sync data.json from cyberattacks.au"
+          git push
